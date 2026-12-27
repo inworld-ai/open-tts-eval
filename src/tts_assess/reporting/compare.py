@@ -12,7 +12,12 @@ from tts_assess.reporting.aggregate import CLUSTER_KEY, metric_value, summarize
 from tts_assess.reporting.comparison_html import render_comparison_html
 from tts_assess.reporting.metrics_meta import KEY_METRICS, direction, display_name
 from tts_assess.reporting.stats import intervals_separated, paired_difference_ci
-from tts_assess.reporting.thresholds import classify_row, failed_stages, measurement_failure
+from tts_assess.reporting.thresholds import (
+    classify_row,
+    failed_stages,
+    is_informational,
+    measurement_failure,
+)
 from tts_assess.reporting.writers import write_summary
 
 STATIC_TITLE = "Comparative Report"
@@ -559,7 +564,9 @@ def _health_table(
     metrics = [
         m
         for m in _ordered(set(config.thresholds))
-        if m not in HEALTH_HIDE and _evaluated_anywhere(m, all_rows)
+        if m not in HEALTH_HIDE
+        and not is_informational(m, config.thresholds[m])
+        and _evaluated_anywhere(m, all_rows)
     ]
     rows = []
     for metric in metrics:

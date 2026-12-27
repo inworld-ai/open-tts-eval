@@ -10,7 +10,7 @@ import pytest
 import soundfile as sf
 
 from tts_assess.audio import read_audio
-from tts_assess.config import AssessmentConfig, BoundThreshold
+from tts_assess.config import AssessmentConfig, BoundThreshold, load_config
 from tts_assess.pipeline import run_assessment
 from tts_assess.reporting.aggregate import summarize
 from tts_assess.reporting.compare import build_comparison, build_run_report
@@ -79,6 +79,35 @@ def test_heuristic_flags_appear_in_metric_statuses():
     assert metric_statuses["repeated_span"] == "fail"
     assert metric_statuses["tail_hallucination"] == "pass"
     assert "fail:repeated_span" in labels
+
+
+def test_tail_click_is_a_hard_failure_unless_explicitly_disabled():
+    key = "tail_click_detected"
+    for thresholds in (_config().thresholds, {}, {key: BoundThreshold()}):
+        assert classify_row({key: True}, thresholds) == ("fail", {key: "fail"}, [f"fail:{key}"])
+
+
+def test_tail_click_opt_out_preserves_measurements_and_other_verdicts(tmp_path):
+    path = tmp_path / "config.yml"
+    path.write_text("thresholds:\n  tail_click_detected:\n    fail_if_true: false\n")
+    config = load_config(path)
+    key = "tail_click_detected"
+    rows = _cohort("a", 5)
+    for row in rows:
+        row.update(tail_click_detected=True, tail_click_score=5.0)
+    rows[1]["wer"] = 0.06
+    rows[2]["repeated_span"] = True
+    rows[3]["error_audio"] = "decode failed"
+    rows[4][key] = False
+    report = build_comparison([("a", rows), ("b", _cohort("b", 5))], config)
+    assert [r["status"] for r in rows] == ["pass", "warn", "fail", "fail", "pass"]
+    assert [r["failure_labels"] for r in rows] == [
+        [], ["warn:wer"], ["fail:repeated_span"], ["fail:audio"], []
+    ]
+    assert evaluate_thresholds(rows[0], config.thresholds)[1][key] == "skip"
+    assert rows[0][key] is True and rows[0]["tail_click_score"] == 5.0
+    assert rows[0]["metric_statuses"][key] == rows[4]["metric_statuses"][key] == "skip"
+    assert key not in {r["key"] for r in report["health_table"]["rows"]}
 
 
 def test_optional_metric_error_is_a_measurement_failure_for_its_metrics():

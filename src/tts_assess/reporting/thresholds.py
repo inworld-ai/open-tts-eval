@@ -64,6 +64,15 @@ def failed_stages(row: dict[str, Any]) -> list[str]:
     return [stage for key, (stage, _m) in METRIC_ERROR_KEYS.items() if row.get(key) is not None]
 
 
+def is_informational(name: str, threshold: BoundThreshold | None) -> bool:
+    """Only an explicit opt-out makes the tail click detector measurement-only."""
+    return (
+        name == "tail_click_detected"
+        and threshold is not None
+        and threshold.fail_if_true is False
+    )
+
+
 def classify_row(
     row: dict[str, object],
     thresholds: dict[str, BoundThreshold],
@@ -77,14 +86,12 @@ def classify_row(
     terminal = measurement_failure(row)
     if terminal is not None:
         return "fail", {}, [f"fail:{terminal}"]
-    labels: list[str] = [f"fail:{key}" for key in HEURISTIC_FAIL_KEYS if row.get(key)]
-    status, metric_statuses, threshold_labels = evaluate_thresholds(row, thresholds)
-    # Heuristic flags are verdicts too: surface them per metric so the health
-    # table and the violations chapter can count them, not only the row status.
+    status, metric_statuses, labels = evaluate_thresholds(row, thresholds)
+    # Preserve hard failures even with sparse thresholds, except for explicit opt-outs.
     for key in HEURISTIC_FAIL_KEYS:
-        if row.get(key):
+        if row.get(key) and not is_informational(key, thresholds.get(key)):
             metric_statuses[key] = "fail"
-    labels.extend(threshold_labels)
+            labels.append(f"fail:{key}")
     if any(label.startswith(("fail:", "invalid:")) for label in labels):
         status = "fail"
     return status, metric_statuses, sorted(set(labels))
@@ -104,6 +111,9 @@ def evaluate_thresholds(
             # NaN compares false against every bound; it must not pass silently.
             statuses[name] = "fail"
             labels.append(f"invalid:{name}")
+            continue
+        if is_informational(name, threshold):
+            statuses[name] = "skip"
             continue
         status = _evaluate_metric(value, threshold)
         statuses[name] = status
