@@ -350,6 +350,12 @@ thresholds:
     fail_below: 0.55
 ```
 
+To record possible tail clicks without failing clips on that signal alone, set
+`thresholds.tail_click_detected.fail_if_true` to `false`. The raw flag and score stay in
+`results.jsonl`. The check is skipped for verdicts and omitted from Model Health.
+The default remains a hard failure. Use the same policy across compared runs and report
+any override. A quiet preceding window can raise the ratio even for a small sample change.
+
 A per-sample threshold decides pass/warn/fail for each clip; the **Model Health** table then grades
 the whole model by what share of clips pass, using the `health_good_rate` / `health_warn_rate`
 bands (default good ≥99%, warn ≥95%, fail <95%). A NaN or infinite metric value never passes: it
